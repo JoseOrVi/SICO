@@ -2,7 +2,7 @@
 // @name         SICO+ - ALERTA
 // @namespace    http://tampermonkey.net/
 // @version      7.9.7
-// @description  SICO+ v7.9.7 - Alerta simultánea de placa y PERSONAL RESTRINGIDO en columna Personas
+// @description  SICO+ v7.9.7 - Etiqueta RESTRINGIDO compacta en columna Personas y control vehicular estable
 // @match        *://www.brysonhillsperu.pe:8080/sistemadecontrol/*
 // @updateURL    https://raw.githubusercontent.com/JoseOrVi/SICO/refs/heads/main/sico-alerta.user.js
 // @downloadURL  https://raw.githubusercontent.com/JoseOrVi/SICO/refs/heads/main/sico-alerta.user.js
@@ -243,13 +243,13 @@
         const empresa = datosSico.empresa || 'No registrada';
         const personas = datosSico.personas || 'No registradas';
         const destino = datosSico.destino || 'No especificado';
-        const tipoAlertaTexto = esPersonalRestringido ? 'PERSONAL RESTRINGIDO' : cfg.categoria;
+        const tipoAlertaTexto = esPersonalRestringido ? 'RESTRINGIDO' : cfg.categoria;
 
         let lineaCoincidencia = '';
         if (esPersonalRestringido && tienePlacaRestringida) {
-            lineaCoincidencia = `🪪🚘 <b>Coincidencia:</b> <b>PLACA + PERSONAL RESTRINGIDO</b> (<code>${escaparHTML(registro.valorOriginal)}</code>)\n`;
+            lineaCoincidencia = `🪪🚘 <b>Coincidencia:</b> <b>PLACA + RESTRINGIDO</b> (<code>${escaparHTML(registro.valorOriginal)}</code>)\n`;
         } else if (esPersonalRestringido) {
-            lineaCoincidencia = `🪪 <b>Coincidencia:</b> <b>PERSONAL RESTRINGIDO</b> (<code>${escaparHTML(registro.valorOriginal)}</code>)\n`;
+            lineaCoincidencia = `🪪 <b>Coincidencia:</b> <b>RESTRINGIDO</b> (<code>${escaparHTML(registro.valorOriginal)}</code>)\n`;
         }
 
         const mensajeHTML =
@@ -510,9 +510,9 @@
         let modal = document.getElementById(modalId);
         if (modal) modal.remove();
 
-        const tituloEncabezado = esPersonalRestringido ? 'PERSONAL RESTRINGIDO EN UNIDAD' : cfg.tituloModal;
+        const tituloEncabezado = esPersonalRestringido ? 'RESTRINGIDO EN UNIDAD' : cfg.tituloModal;
         const lineaIdentificador = esPersonalRestringido
-            ? `<p style="margin: 4px 0;"><strong>Personal Restringido:</strong> <span style="color: ${cfg.colorTextoCaja}; font-weight: bold;">${escaparHTML(registro.valorOriginal)}</span></p>`
+            ? `<p style="margin: 4px 0;"><strong>Identificador:</strong> <span style="color: ${cfg.colorTextoCaja}; font-weight: bold;">${escaparHTML(registro.valorOriginal)}</span></p>`
             : `<p style="margin: 4px 0;"><strong>Placa:</strong> <span style="color: ${cfg.colorTextoCaja}; font-weight: bold;">${escaparHTML(registro.codigo)}</span></p>`;
 
         modal = document.createElement('div');
@@ -525,7 +525,7 @@
                 <h2 style="color: ${cfg.colorTextoCaja}; margin: 0 0 10px 0; font-size: 21px;">${tituloEncabezado}</h2>
                 <div style="background: ${cfg.colorFondoCaja}; border: 1px solid ${cfg.colorBorde}; border-radius: 6px; padding: 12px; margin-bottom: 15px; text-align: left; font-size: 15px; color: #333;">
                     ${lineaIdentificador}
-                    <p style="margin: 4px 0;"><strong>Categoría:</strong> <span style="font-weight: bold;">${esPersonalRestringido ? 'PERSONAL RESTRINGIDO' : cfg.categoria}</span></p>
+                    <p style="margin: 4px 0;"><strong>Categoría:</strong> <span style="font-weight: bold;">${esPersonalRestringido ? 'RESTRINGIDO' : cfg.categoria}</span></p>
                     <p style="margin: 4px 0;"><strong>Detalle:</strong> ${escaparHTML(registro.motivo)}</p>
                 </div>
                 <p style="color: #666; font-size: 13px; margin-bottom: 20px;">${cfg.instruccion}</p>
@@ -698,7 +698,7 @@
 
                 if (esPersonalRestringido && celdaPersonas) {
                     if (!celdaPersonas.querySelector('.sico-tag-personal')) {
-                        celdaPersonas.innerHTML = `<span class="sico-tag-personal" style="color: #b71c1c; background: #ffcdd2; padding: 1px 5px; border-radius: 3px; font-weight: bold;">PERSONAL RESTRINGIDO (${escaparHTML(registroEncontrado.valorOriginal)})</span><br>` + celdaPersonas.innerHTML;
+                        celdaPersonas.innerHTML = `<span class="sico-tag-personal" style="color: #b71c1c; background: #ffcdd2; padding: 1px 4px; border-radius: 3px; font-weight: bold; font-size: 10.5px; line-height: 1.2;">RESTRINGIDO (${escaparHTML(registroEncontrado.valorOriginal)})</span><br>` + celdaPersonas.innerHTML;
                     }
                 }
 
