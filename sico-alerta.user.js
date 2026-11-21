@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         SICO - ALERTA
+// @name         SICO+ - ALERTA
 // @namespace    http://tampermonkey.net/
-// @version      7.9.6
-// @description  Versión 7.9.6 (Base 7.9.5) - Oculta del banner superior las placas que ya aparecen en la tabla SICO
+// @version      7.9.7
+// @description  SICO+ v7.9.7 - Alerta simultánea de placa y PERSONAL RESTRINGIDO en columna Personas
 // @match        *://www.brysonhillsperu.pe:8080/sistemadecontrol/*
 // @updateURL    https://raw.githubusercontent.com/JoseOrVi/SICO/refs/heads/main/sico-alerta.user.js
 // @downloadURL  https://raw.githubusercontent.com/JoseOrVi/SICO/refs/heads/main/sico-alerta.user.js
@@ -15,7 +15,7 @@
 (function() {
     'use strict';
 
-    const VERSION_ACTUAL = '7.9.6';
+    const VERSION_ACTUAL = 'SICO+ v7.9.7';
     const CSV_URL = 'https://docs.google.com/spreadsheets/d/1OiKBrjgOTj9IyWM-SWJeo-4u6_nnYNUuV8Mq8IwtVis/gviz/tq?tqx=out:csv';
     const TELEGRAM_TOKEN = '8851097774:AAELu-_TSiCE-rx3_da3PxtGR22hlhxg8pE';
     const TELEGRAM_CHAT_ID = '-1003929518182';
@@ -31,7 +31,7 @@
 
         const banner = document.createElement('div');
         banner.id = 'sico-version-badge';
-        banner.innerText = `SICO v${VERSION_ACTUAL}`;
+        banner.innerText = VERSION_ACTUAL;
         banner.style.cssText = [
             'position: fixed',
             'top: 6px',
@@ -59,7 +59,7 @@
         }, 2200);
     }
 
-    function normalizarPlaca(str) {
+    function normalizarCodigo(str) {
         if (!str) return '';
         return str.toString().toUpperCase().replace(/[^A-Z0-9]/g, '');
     }
@@ -79,27 +79,68 @@
         return texto.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    // Obtiene todas las placas que ya están visibles en las filas actuales de la tabla del SICO
+    function parsearLineaCSV(linea) {
+        const resultado = [];
+        let actual = '';
+        let dentroComillas = false;
+        for (let i = 0; i < linea.length; i++) {
+            const c = linea[i];
+            if (c === '"') {
+                dentroComillas = !dentroComillas;
+            } else if (c === ',' && !dentroComillas) {
+                resultado.push(actual.trim());
+                actual = '';
+            } else {
+                actual += c;
+            }
+        }
+        resultado.push(actual.trim());
+        return resultado;
+    }
+
+    function obtenerIndicesColumnas() {
+        const indices = {
+            accion: 0,
+            empresa: 1,
+            vehiculo: 2,
+            destino: 4,
+            personas: 5,
+            periodo: 6
+        };
+
+        const headers = document.querySelectorAll('table thead th');
+        headers.forEach((th, idx) => {
+            const txt = normalizarTexto(th.innerText);
+            if (txt.includes('VERIFICA')) indices.accion = idx;
+            else if (txt.includes('EMPRESA VISITANTE') || txt === 'EMPRESA') indices.empresa = idx;
+            else if (txt.includes('VEHICULO') || txt.includes('PLACA')) indices.vehiculo = idx;
+            else if (txt.includes('DESTINO')) indices.destino = idx;
+            else if (txt.includes('PERSONA')) indices.personas = idx;
+            else if (txt.includes('PERIODO')) indices.periodo = idx;
+        });
+
+        return indices;
+    }
+
     function obtenerPlacasVisiblesEnTabla() {
         const placasEnTabla = new Set();
+        const idx = obtenerIndicesColumnas();
         const filas = document.querySelectorAll('table tbody tr');
+
         filas.forEach(fila => {
-            if (fila.offsetParent === null) return; // Ignora filas ocultas
+            if (fila.offsetParent === null) return;
             const celdas = fila.querySelectorAll('td');
-            if (celdas.length >= 3) {
-                const celdaPlaca = celdas[2];
-                // Clonamos la celda sin las etiquetas inyectadas (ej. ⛔ [RESTRINGIDO]) para leer solo la placa pura
-                const clone = celdaPlaca.cloneNode(true);
-                const spansInyectados = clone.querySelectorAll('span');
-                spansInyectados.forEach(s => {
-                    const txt = s.innerText || '';
-                    if (txt.includes('[') && txt.includes(']')) {
-                        s.remove();
-                    }
-                });
-                const placaLimpia = normalizarPlaca(clone.innerText || '');
-                if (placaLimpia) {
-                    placasEnTabla.add(placaLimpia);
+            const celdaPlaca = celdas[idx.vehiculo];
+            if (celdaPlaca) {
+                if (!celdaPlaca.dataset.placaLimpia) {
+                    const clone = celdaPlaca.cloneNode(true);
+                    clone.querySelectorAll('span').forEach(s => {
+                        if ((s.innerText || '').includes('[')) s.remove();
+                    });
+                    celdaPlaca.dataset.placaLimpia = normalizarCodigo(clone.innerText || '');
+                }
+                if (celdaPlaca.dataset.placaLimpia) {
+                    placasEnTabla.add(celdaPlaca.dataset.placaLimpia);
                 }
             }
         });
@@ -114,7 +155,7 @@
                 categoria: 'SILENCIOSO',
                 esSilencioso: true,
                 icono: '🕵️‍♂️',
-                tituloTelegram: '🕵️‍♂️ SEGUIMIENTO SILENCIOSO - SICO'
+                tituloTelegram: '🕵️‍♂️ SEGUIMIENTO SILENCIOSO - SICO+'
             };
         }
 
@@ -132,7 +173,7 @@
                 colorEtiqueta: '#e65100',
                 textoBoton: 'ALERTA RECIBIDA',
                 colorBoton: '#fb8c00',
-                tituloTelegram: '🟠 AVISO PREVENTIVO EN GARITA - SICO',
+                tituloTelegram: '🟠 AVISO PREVENTIVO EN GARITA - SICO+',
                 instruccion: 'Entidad de fiscalización o inspección en curso. Notifique de inmediato al supervisor antes de autorizar.'
             };
         }
@@ -151,7 +192,7 @@
                 colorEtiqueta: '#f57f17',
                 textoBoton: 'ENTENDIDO / PROCEDER',
                 colorBoton: '#fbc02d',
-                tituloTelegram: '⭐ INGRESO VIP EN GARITA - SICO',
+                tituloTelegram: '⭐ INGRESO VIP EN GARITA - SICO+',
                 instruccion: 'Atención preferencial. Verifique anfitrión y coordine pase prioritario sin dilación.'
             };
         }
@@ -170,7 +211,7 @@
                 colorEtiqueta: '#c49000',
                 textoBoton: 'ENTENDIDO / PROCEDER',
                 colorBoton: '#fbc02d',
-                tituloTelegram: '🟡 VISITA PROGRAMADA EN GARITA - SICO',
+                tituloTelegram: '🟡 VISITA PROGRAMADA EN GARITA - SICO+',
                 instruccion: 'Proveedor o visita con coordinación previa. Confirme destino y entregue el pase correspondiente.'
             };
         }
@@ -179,7 +220,7 @@
             categoria: 'RESTRICCION',
             esSilencioso: false,
             icono: '🚨',
-            tituloModal: 'UNIDAD CON RESTRICCIÓN',
+            tituloModal: 'UNIDAD / PERSONAL CON RESTRICCIÓN',
             colorFila: '#ffebee',
             colorBorde: '#d9534f',
             colorFondoCaja: '#fff3f3',
@@ -188,31 +229,41 @@
             colorEtiqueta: '#6a1b9a',
             textoBoton: 'ALERTA RECIBIDA',
             colorBoton: '#d9534f',
-            tituloTelegram: '🚨 ALERTA EN GARITA - SICO',
-            instruccion: 'Estacione la unidad a un costado y verifique antes de continuar.'
+            tituloTelegram: '🚨 ALERTA EN GARITA - SICO+',
+            instruccion: 'Detenga la unidad a un costado y verifique antes de continuar.'
         };
     }
 
-    function notificarTelegram(placa, tipoMovimiento, cfg, motivo, datosSico) {
+    function notificarTelegram(registro, esPersonalRestringido, tienePlacaRestringida, tipoMovimiento, cfg, datosSico) {
         if (sistemaApagado) return;
         const ahora = new Date();
         const fechaHora = ahora.toLocaleString('es-PE', { hour12: true });
 
+        const placaSico = datosSico.placa || 'Sin placa';
         const empresa = datosSico.empresa || 'No registrada';
         const personas = datosSico.personas || 'No registradas';
         const destino = datosSico.destino || 'No especificado';
+        const tipoAlertaTexto = esPersonalRestringido ? 'PERSONAL RESTRINGIDO' : cfg.categoria;
 
-        const mensajeHTML = 
+        let lineaCoincidencia = '';
+        if (esPersonalRestringido && tienePlacaRestringida) {
+            lineaCoincidencia = `🪪🚘 <b>Coincidencia:</b> <b>PLACA + PERSONAL RESTRINGIDO</b> (<code>${escaparHTML(registro.valorOriginal)}</code>)\n`;
+        } else if (esPersonalRestringido) {
+            lineaCoincidencia = `🪪 <b>Coincidencia:</b> <b>PERSONAL RESTRINGIDO</b> (<code>${escaparHTML(registro.valorOriginal)}</code>)\n`;
+        }
+
+        const mensajeHTML =
             `<b>${cfg.tituloTelegram}</b>\n\n` +
-            `🚘 <b>Placa:</b> <code>${escaparHTML(placa)}</code>\n` +
+            `🚘 <b>Placa:</b> <code>${escaparHTML(placaSico)}</code>\n` +
+            lineaCoincidencia +
             `🔄 <b>Movimiento:</b> <b>${escaparHTML(tipoMovimiento)}</b>\n` +
             `🏢 <b>Empresa:</b> ${escaparHTML(empresa)}\n` +
             `👤 <b>Personas:</b> ${escaparHTML(personas)}\n` +
             `📍 <b>Destino:</b> ${escaparHTML(destino)}\n` +
-            `${cfg.icono} <b>Tipo:</b> ${escaparHTML(cfg.categoria)}\n` +
-            `📋 <b>Detalle:</b> ${escaparHTML(motivo)}\n` +
+            `${cfg.icono} <b>Tipo:</b> ${escaparHTML(tipoAlertaTexto)}\n` +
+            `📋 <b>Detalle:</b> ${escaparHTML(registro.motivo)}\n` +
             `⏰ <b>Fecha/Hora:</b> ${fechaHora}\n\n` +
-            `#AlertaGarita #${cfg.categoria} #Placa_${placa}`;
+            `#AlertaGarita #${cfg.categoria} #Placa_${placaSico}`;
 
         const urlTelegram = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage?chat_id=${encodeURIComponent(TELEGRAM_CHAT_ID)}&text=${encodeURIComponent(mensajeHTML)}&parse_mode=HTML`;
 
@@ -230,7 +281,7 @@
     function sincronizarRegistros() {
         GM_xmlhttpRequest({
             method: 'GET',
-            url: CSV_URL,
+            url: CSV_URL + '&_=' + Date.now(),
             onload: function(response) {
                 if (response.status === 200) {
                     const lineas = response.responseText.split(/\r?\n/);
@@ -239,8 +290,8 @@
 
                     lineas.forEach((linea, index) => {
                         if (!linea.trim()) return;
-                        const columnas = linea.split(',').map(c => c.replace(/^["']|["']$/g, '').trim());
-                        
+                        const columnas = parsearLineaCSV(linea);
+
                         const filaTexto = linea.toUpperCase();
                         if (filaTexto.includes('APAGAR') || filaTexto.includes('OFF')) {
                             apagadoDetectado = true;
@@ -249,13 +300,26 @@
                         if (index === 0) return;
 
                         if (columnas.length >= 2) {
-                            const placaLimpia = normalizarPlaca(columnas[0]);
+                            const celdaIdentificadores = (columnas[0] || '').trim();
                             const tipo = (columnas[1] || 'AMBOS').toUpperCase();
                             const motivo = columnas[2] || 'Sin motivo especificado';
 
-                            if (placaLimpia) {
-                                nuevaLista.push({ placa: placaLimpia, tipo: tipo, motivo: motivo });
-                            }
+                            const partes = celdaIdentificadores.split('/').map(p => p.trim()).filter(Boolean);
+
+                            partes.forEach(valorCrudo => {
+                                const codigoLimpio = normalizarCodigo(valorCrudo);
+                                const textoLimpio = normalizarTexto(valorCrudo);
+
+                                if (codigoLimpio) {
+                                    nuevaLista.push({
+                                        valorOriginal: valorCrudo,
+                                        codigo: codigoLimpio,
+                                        texto: textoLimpio,
+                                        tipo: tipo,
+                                        motivo: motivo
+                                    });
+                                }
+                            });
                         }
                     });
 
@@ -270,7 +334,7 @@
         });
     }
 
-    mostrarBannerVersion();
+    setTimeout(mostrarBannerVersion, 500);
     sincronizarRegistros();
     setInterval(sincronizarRegistros, 180000);
 
@@ -392,18 +456,16 @@
 
     function evaluarTextoBuscador(valorInput) {
         if (sistemaApagado) return;
-        const query = normalizarPlaca(valorInput);
+        const query = normalizarCodigo(valorInput);
 
         if (query.length >= 3) {
-            // Leemos qué placas ya están presentes en la tabla del SICO
             const placasEnSico = obtenerPlacasVisiblesEnTabla();
 
             const coincidencias = listaRegistros.filter(r => {
                 const cfg = clasificarTipo(r.tipo);
                 const esCategoriaAlerta = (cfg.categoria === 'RESTRICCION' || cfg.categoria === 'PREVENTIVO');
-                const coincideBusqueda = r.placa.includes(query);
-                // Condicional: Si la placa ya figura en la tabla del SICO abajo, la descartamos del banner superior
-                const yaEstaEnSico = placasEnSico.has(r.placa);
+                const coincideBusqueda = r.codigo.includes(query);
+                const yaEstaEnSico = placasEnSico.has(r.codigo);
 
                 return esCategoriaAlerta && coincideBusqueda && !yaEstaEnSico;
             });
@@ -418,7 +480,7 @@
                     if (!preventivo) hayRestriccionCritica = true;
 
                     const etiquetaTipo = preventivo ? 'PREV' : 'REST';
-                    lineasMensaje.push(`⚠️ [${etiquetaTipo}] <b>${c.placa}</b>: ${c.motivo}`);
+                    lineasMensaje.push(`⚠️ [${etiquetaTipo}] <b>${c.codigo}</b>: ${c.motivo}`);
                 });
 
                 mostrarAvisoBusqueda(lineasMensaje, !hayRestriccionCritica);
@@ -442,11 +504,16 @@
         });
     }
 
-    function mostrarModalOperativo(info, cfg, callbackContinuar) {
+    function mostrarModalOperativo(registro, esPersonalRestringido, tienePlacaRestringida, cfg, callbackContinuar) {
         if (sistemaApagado) return;
         const modalId = 'sico-modal-operativo';
         let modal = document.getElementById(modalId);
         if (modal) modal.remove();
+
+        const tituloEncabezado = esPersonalRestringido ? 'PERSONAL RESTRINGIDO EN UNIDAD' : cfg.tituloModal;
+        const lineaIdentificador = esPersonalRestringido
+            ? `<p style="margin: 4px 0;"><strong>Personal Restringido:</strong> <span style="color: ${cfg.colorTextoCaja}; font-weight: bold;">${escaparHTML(registro.valorOriginal)}</span></p>`
+            : `<p style="margin: 4px 0;"><strong>Placa:</strong> <span style="color: ${cfg.colorTextoCaja}; font-weight: bold;">${escaparHTML(registro.codigo)}</span></p>`;
 
         modal = document.createElement('div');
         modal.id = modalId;
@@ -454,12 +521,12 @@
 
         modal.innerHTML = `
             <div style="background: #ffffff; border-top: 8px solid ${cfg.colorBorde}; border-radius: 10px; max-width: 420px; width: 100%; padding: 24px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.5); font-family: sans-serif;">
-                <div style="font-size: 45px; line-height: 1; margin-bottom: 10px;">${cfg.icono}</div>
-                <h2 style="color: ${cfg.colorTextoCaja}; margin: 0 0 10px 0; font-size: 21px;">${cfg.tituloModal}</h2>
+                <div style="font-size: 45px; line-height: 1; margin-bottom: 10px;">${esPersonalRestringido ? '🪪' : cfg.icono}</div>
+                <h2 style="color: ${cfg.colorTextoCaja}; margin: 0 0 10px 0; font-size: 21px;">${tituloEncabezado}</h2>
                 <div style="background: ${cfg.colorFondoCaja}; border: 1px solid ${cfg.colorBorde}; border-radius: 6px; padding: 12px; margin-bottom: 15px; text-align: left; font-size: 15px; color: #333;">
-                    <p style="margin: 4px 0;"><strong>Placa:</strong> <span style="color: ${cfg.colorTextoCaja}; font-weight: bold;">${info.placa}</span></p>
-                    <p style="margin: 4px 0;"><strong>Categoría:</strong> <span style="font-weight: bold;">${cfg.categoria}</span></p>
-                    <p style="margin: 4px 0;"><strong>Detalle:</strong> ${info.motivo}</p>
+                    ${lineaIdentificador}
+                    <p style="margin: 4px 0;"><strong>Categoría:</strong> <span style="font-weight: bold;">${esPersonalRestringido ? 'PERSONAL RESTRINGIDO' : cfg.categoria}</span></p>
+                    <p style="margin: 4px 0;"><strong>Detalle:</strong> ${escaparHTML(registro.motivo)}</p>
                 </div>
                 <p style="color: #666; font-size: 13px; margin-bottom: 20px;">${cfg.instruccion}</p>
                 <button id="btn-modal-operativo" style="background: ${cfg.colorBoton}; color: #ffffff; border: none; padding: 14px 20px; font-size: 16px; font-weight: bold; border-radius: 6px; width: 100%; cursor: pointer;">${cfg.textoBoton}</button>
@@ -488,79 +555,160 @@
         });
     }
 
+    function buscarCoincidenciaEnFila(placaLimpia, textoPersonasCrudo) {
+        const matchPlaca = listaRegistros.find(r => r.codigo === placaLimpia) || null;
+
+        let matchPersona = null;
+        const personasNormalizadaTexto = normalizarTexto(textoPersonasCrudo);
+        const personasNormalizadaCodigo = normalizarCodigo(textoPersonasCrudo);
+
+        if (personasNormalizadaCodigo) {
+            matchPersona = listaRegistros.find(r => {
+                const tieneEspacioONombre = r.valorOriginal.trim().includes(' ') || /[A-Z]{4,}/.test(r.texto);
+                if (tieneEspacioONombre && r.texto.length >= 4 && personasNormalizadaTexto.includes(r.texto)) {
+                    return true;
+                }
+                if (r.codigo.length >= 6 && personasNormalizadaCodigo.includes(r.codigo)) {
+                    return true;
+                }
+                return false;
+            }) || null;
+        }
+
+        if (matchPersona) {
+            return {
+                registro: matchPersona,
+                esPersonalRestringido: true,
+                tienePlacaRestringida: Boolean(matchPlaca)
+            };
+        }
+
+        if (matchPlaca) {
+            return {
+                registro: matchPlaca,
+                esPersonalRestringido: false,
+                tienePlacaRestringida: true
+            };
+        }
+
+        return { registro: null, esPersonalRestringido: false, tienePlacaRestringida: false };
+    }
+
+    function evaluarFilaActual(fila, placaLimpia, textoPersonasCrudo) {
+        const celdas = fila.querySelectorAll('td');
+        let estadoFilaActual = '';
+        for (let i = celdas.length - 1; i >= 0; i--) {
+            const txt = celdas[i].innerText.trim().toUpperCase();
+            if (txt === 'INGRESO' || txt === 'SALIDA' || txt === 'PENDIENTE') {
+                estadoFilaActual = txt;
+                break;
+            }
+        }
+        if (!estadoFilaActual) {
+            const htmlFila = fila.innerHTML.toUpperCase();
+            if (htmlFila.includes('SALIDA')) estadoFilaActual = 'SALIDA';
+            else if (htmlFila.includes('INGRESO')) estadoFilaActual = 'INGRESO';
+        }
+
+        const vaAIngresarFila = (estadoFilaActual === 'SALIDA' || estadoFilaActual === 'PENDIENTE' || !estadoFilaActual);
+        const vaASalirFila = (estadoFilaActual === 'INGRESO');
+        const movimientoNombre = vaAIngresarFila ? 'INGRESO' : 'SALIDA';
+
+        const { registro: registroEncontrado, esPersonalRestringido, tienePlacaRestringida } = buscarCoincidenciaEnFila(placaLimpia, textoPersonasCrudo);
+        let matchActivo = false;
+        let cfg = null;
+
+        if (registroEncontrado) {
+            cfg = clasificarTipo(registroEncontrado.tipo);
+            if (cfg.categoria === 'RESTRICCION') {
+                const tipoNormalizado = normalizarTexto(registroEncontrado.tipo);
+                if (tipoNormalizado === 'INGRESO') {
+                    matchActivo = vaAIngresarFila;
+                } else if (tipoNormalizado === 'SALIDA') {
+                    matchActivo = vaASalirFila;
+                } else {
+                    matchActivo = true;
+                }
+            } else {
+                matchActivo = true;
+            }
+        }
+
+        return {
+            registroEncontrado,
+            esPersonalRestringido,
+            tienePlacaRestringida,
+            matchActivo,
+            cfg,
+            vaAIngresarFila,
+            movimientoNombre
+        };
+    }
+
     function procesarTabla() {
         if (sistemaApagado) return;
         inicializarMonitoreoBuscador();
 
-        // Si hay una búsqueda activa (>= 3 caracteres), reevaluamos para que apenas la tabla del SICO muestre la placa abajo, se quite del banner superior
         const inputTexto = document.querySelector('input[type="text"][placeholder*="buscar"], input[type="text"][placeholder*="Texto"], input[type="text"]');
         if (inputTexto && inputTexto.value.trim().length >= 3) {
             evaluarTextoBuscador(inputTexto.value);
         }
 
+        const idx = obtenerIndicesColumnas();
         const filas = document.querySelectorAll('table tbody tr');
         const ahora = new Date();
         const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
 
         filas.forEach(fila => {
             const celdas = fila.querySelectorAll('td');
-            if (celdas.length < 8) return;
+            if (celdas.length < 7) return;
 
-            const btnAccion = celdas[0]?.querySelector('a, button, input[type="checkbox"], img, span');
-            const celdaEmpresa = celdas[1];
-            const celdaPlaca = celdas[2];
-            const celdaDestino = celdas[3];
-            const celdaPersonas = celdas[5];
-            const celdaPeriodo = celdas[6];
+            const btnAccion = celdas[idx.accion]?.querySelector('a, button, input[type="checkbox"], img, span');
+            const celdaEmpresa = celdas[idx.empresa];
+            const celdaPlaca = celdas[idx.vehiculo];
+            const celdaDestino = celdas[idx.destino];
+            const celdaPersonas = celdas[idx.personas];
+            const celdaPeriodo = celdas[idx.periodo];
 
-            const textoPeriodo = celdaPeriodo?.innerText || '';
-            const placaTexto = celdaPlaca?.innerText || '';
-            const placaLimpia = normalizarPlaca(placaTexto);
+            if (!celdaPlaca) return;
 
-            const datosSico = {
-                empresa: limpiarEspacios(celdaEmpresa?.innerText || ''),
-                destino: limpiarEspacios(celdaDestino?.innerText || ''),
-                personas: limpiarEspacios(celdaPersonas?.innerText || '')
-            };
+            if (!celdaPlaca.dataset.placaLimpia) {
+                const clonePlaca = celdaPlaca.cloneNode(true);
+                clonePlaca.querySelectorAll('span').forEach(s => {
+                    if ((s.innerText || '').includes('[')) s.remove();
+                });
+                celdaPlaca.dataset.placaLimpia = normalizarCodigo(clonePlaca.innerText || '');
+            }
+            const placaLimpia = celdaPlaca.dataset.placaLimpia;
 
-            const registroEncontrado = listaRegistros.find(r => r.placa === placaLimpia);
-            let matchActivo = false;
-            let cfg = null;
-
-            if (registroEncontrado) {
-                cfg = clasificarTipo(registroEncontrado.tipo);
-
-                let estadoFilaActual = '';
-                for (let i = celdas.length - 1; i >= 0; i--) {
-                    const txt = celdas[i].innerText.trim().toUpperCase();
-                    if (txt === 'INGRESO' || txt === 'SALIDA' || txt === 'PENDIENTE') {
-                        estadoFilaActual = txt;
-                        break;
-                    }
-                }
-                const vaAIngresarFila = (estadoFilaActual === 'SALIDA' || estadoFilaActual === 'PENDIENTE');
-                const vaASalirFila = (estadoFilaActual === 'INGRESO');
-
-                if (cfg.categoria === 'RESTRICCION') {
-                    const tipoNormalizado = normalizarTexto(registroEncontrado.tipo);
-                    if (tipoNormalizado === 'INGRESO') {
-                        matchActivo = vaAIngresarFila;
-                    } else if (tipoNormalizado === 'SALIDA') {
-                        matchActivo = vaASalirFila;
-                    } else {
-                        matchActivo = true;
-                    }
-                } else {
-                    matchActivo = true;
+            if (!celdaPersonas?.dataset.personasOriginal) {
+                const clonePers = celdaPersonas ? celdaPersonas.cloneNode(true) : null;
+                if (clonePers) {
+                    clonePers.querySelectorAll('.sico-tag-personal').forEach(s => s.remove());
+                    celdaPersonas.dataset.personasOriginal = clonePers.innerText || '';
                 }
             }
+            const textoPersonasCrudo = celdaPersonas?.dataset.personasOriginal || celdaPersonas?.innerText || '';
+
+            const evalResultado = evaluarFilaActual(fila, placaLimpia, textoPersonasCrudo);
+            const { registroEncontrado, esPersonalRestringido, tienePlacaRestringida, matchActivo, cfg } = evalResultado;
 
             if (matchActivo && cfg && !cfg.esSilencioso) {
                 fila.style.backgroundColor = cfg.colorFila;
-                if (celdaPlaca && !celdaPlaca.innerHTML.includes(cfg.etiqueta)) {
-                    celdaPlaca.innerHTML = `<span style="color: ${cfg.colorEtiqueta}; font-weight: bold;">${cfg.etiqueta}</span><br>` + celdaPlaca.innerHTML;
+
+                if (esPersonalRestringido && celdaPersonas) {
+                    if (!celdaPersonas.querySelector('.sico-tag-personal')) {
+                        celdaPersonas.innerHTML = `<span class="sico-tag-personal" style="color: #b71c1c; background: #ffcdd2; padding: 1px 5px; border-radius: 3px; font-weight: bold;">PERSONAL RESTRINGIDO (${escaparHTML(registroEncontrado.valorOriginal)})</span><br>` + celdaPersonas.innerHTML;
+                    }
+                }
+
+                if (tienePlacaRestringida && celdaPlaca) {
+                    if (!celdaPlaca.querySelector('.sico-tag-alerta')) {
+                        celdaPlaca.innerHTML = `<span class="sico-tag-alerta" style="color: ${cfg.colorEtiqueta}; font-weight: bold;">${cfg.etiqueta}</span><br>` + celdaPlaca.innerHTML;
+                    }
                 }
             } else {
+                const textoPeriodo = celdaPeriodo?.innerText || '';
                 if (textoPeriodo.includes('TEMPORAL') || textoPeriodo.includes('OCASIONAL')) {
                     const fechas = textoPeriodo.match(/\d{4}-\d{2}-\d{2}/g);
                     if (fechas) {
@@ -575,16 +723,14 @@
                             bg = '#ffe0b2'; fg = '#e65100';
                         }
 
-                        if (bg && fg) {
+                        if (bg && fg && celdaPeriodo) {
                             celdaPeriodo.style.backgroundColor = bg;
                             celdaPeriodo.style.color = fg;
                             celdaPeriodo.style.fontWeight = 'bold';
 
-                            if (celdaPlaca) {
-                                celdaPlaca.style.backgroundColor = bg;
-                                celdaPlaca.style.color = fg;
-                                celdaPlaca.style.fontWeight = 'bold';
-                            }
+                            celdaPlaca.style.backgroundColor = bg;
+                            celdaPlaca.style.color = fg;
+                            celdaPlaca.style.fontWeight = 'bold';
                         }
                     }
                 }
@@ -600,43 +746,32 @@
                         return;
                     }
 
-                    let estadoClickEval = '';
-                    const celdasClick = fila.querySelectorAll('td');
-                    for (let j = celdasClick.length - 1; j >= 0; j--) {
-                        const txtClick = celdasClick[j].innerText.trim().toUpperCase();
-                        if (txtClick === 'INGRESO' || txtClick === 'SALIDA' || txtClick === 'PENDIENTE') {
-                            estadoClickEval = txtClick;
-                            break;
-                        }
-                    }
-                    if (!estadoClickEval) {
-                        const htmlFilaClick = fila.innerHTML.toUpperCase();
-                        if (htmlFilaClick.includes('SALIDA')) estadoClickEval = 'SALIDA';
-                        else if (htmlFilaClick.includes('INGRESO')) estadoClickEval = 'INGRESO';
-                    }
+                    const estadoAlClick = evaluarFilaActual(fila, placaLimpia, textoPersonasCrudo);
+                    const datosSico = {
+                        placa: placaLimpia || 'Sin placa',
+                        empresa: limpiarEspacios(celdaEmpresa?.innerText || ''),
+                        destino: limpiarEspacios(celdaDestino?.innerText || ''),
+                        personas: limpiarEspacios(textoPersonasCrudo)
+                    };
 
-                    const movimientoNombre = (estadoClickEval === 'SALIDA' || estadoClickEval === 'PENDIENTE') ? 'INGRESO' : 'SALIDA';
-
-                    if (matchActivo && cfg && cfg.esSilencioso) {
-                        notificarTelegram(registroEncontrado.placa, movimientoNombre, cfg, registroEncontrado.motivo, datosSico);
+                    if (estadoAlClick.matchActivo && estadoAlClick.cfg && estadoAlClick.cfg.esSilencioso) {
+                        notificarTelegram(estadoAlClick.registroEncontrado, estadoAlClick.esPersonalRestringido, estadoAlClick.tienePlacaRestringida, estadoAlClick.movimientoNombre, estadoAlClick.cfg, datosSico);
                     }
-                    else if (matchActivo && cfg && !cfg.esSilencioso) {
+                    else if (estadoAlClick.matchActivo && estadoAlClick.cfg && !estadoAlClick.cfg.esSilencioso) {
                         e.preventDefault();
                         e.stopPropagation();
                         e.stopImmediatePropagation();
 
-                        notificarTelegram(registroEncontrado.placa, movimientoNombre, cfg, registroEncontrado.motivo, datosSico);
+                        notificarTelegram(estadoAlClick.registroEncontrado, estadoAlClick.esPersonalRestringido, estadoAlClick.tienePlacaRestringida, estadoAlClick.movimientoNombre, estadoAlClick.cfg, datosSico);
 
-                        mostrarModalOperativo(registroEncontrado, cfg, () => {
+                        mostrarModalOperativo(estadoAlClick.registroEncontrado, estadoAlClick.esPersonalRestringido, estadoAlClick.tienePlacaRestringida, estadoAlClick.cfg, () => {
                             btnAccion.dataset.autorizadoUnaVez = "true";
                             btnAccion.click();
                         });
                         return false;
                     }
 
-                    const esAccionIngreso = (estadoClickEval === 'SALIDA' || estadoClickEval === 'PENDIENTE');
-
-                    if (esAccionIngreso) {
+                    if (estadoAlClick.vaAIngresarFila) {
                         mostrarAvisoFlash("➔ Vas a registrar un INGRESO", "#76FF03", "#000000");
                     } else {
                         mostrarAvisoFlash("➔ Vas a registrar una SALIDA", "#0066FF", "#ffffff");
